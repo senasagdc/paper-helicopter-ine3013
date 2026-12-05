@@ -24,6 +24,8 @@ cat("SD of differences         =", round(sd(d), 3), "s\n")
 cat("Max |difference|          =", max(abs(d)), "s\n")
 cat("Criterion (<= 0.1 s)      :", ifelse(mean_abs_diff <= 0.1, "PASS", "FAIL"), "\n\n")
 t.test(timer1, timer2, paired = TRUE)      # systematic bias between timers?
+s_meas <- sd(d) / sqrt(2)                  # timing error of a single reading
+cat(sprintf("Timing error of one reading: s_meas = %.3f s\n", s_meas))
 
 # Figure 3
 plot(flight, timer1, type = "b", pch = 15, col = navy, lwd = 2,
@@ -82,6 +84,16 @@ cat(sprintf("sigma-hat = %.4f s | Cpk (LSL = %.2f) = %.3f\n", sigma_hat, LSL, Cp
 cat(sprintf("Drops below LSL: %.1f%%\n", mean(p1 < LSL) * 100))
 cat(sprintf("Noise estimate for DOE: s(X-bar) = %.4f s\n", s_xbar))
 
+# Sensitivity check: Phase 1 with the original P1-14 and P1-15 readings (Appendix A)
+p1_orig <- p1; p1_orig[14, ] <- c(1.44, 1.46, 1.66); p1_orig[15, ] <- c(1.98, 2.06, 2.11)
+xo <- rowMeans(p1_orig); Ro <- apply(p1_orig, 1, max) - apply(p1_orig, 1, min)
+Xo <- mean(xo); Rbo <- mean(Ro)
+cat(sprintf("Original readings: LCL = %.3f  CL = %.3f  UCL = %.3f | outside: %s\n",
+            Xo - A2 * Rbo, Xo, Xo + A2 * Rbo,
+            paste(id[xo < Xo - A2 * Rbo | xo > Xo + A2 * Rbo], collapse = ", ")))
+cat(sprintf("Original readings: Cpk = %.3f | s(X-bar) = %.4f | 2 x SE = %.4f s\n",
+            (Xo - LSL) / (3 * Rbo / d2), sd(xo), 2 * sd(xo) / sqrt(2)))
+
 # Figure 4: X-bar and R charts
 par(mfrow = c(2, 1), mar = c(4, 4.5, 2, 4))
 plot(1:20, xbar, type = "b", pch = 15, col = navy, lwd = 1.5,
@@ -136,6 +148,7 @@ cat(sprintf("Grand mean = %.4f s | SE = %.4f s | 2 x SE = %.4f s\n", grand, SE, 
 cat("Significant terms:", sig, "\n")
 cat(sprintf("Best observed run: %s (%.4f s)\n", run[which.max(y)], max(y)))
 cat(sprintf("Predicted mean at A+ = %.4f s\n", yhat))
+cat(sprintf("t-based limit (df = 19): %.4f s\n", qt(0.975, 19) * SE))
 
 # Figure 6: Pareto of effects
 par(mar = c(4.5, 4.5, 3, 1))
@@ -253,6 +266,20 @@ ba <- data.frame(
   Phase1 = round(c(ph1$Xbb, ph1$Rbar, ph1$sigma, ph1$s_xbar, ph1$sd_all, ph1$Cpk, ph1$Ppk, ph1$below), 3),
   Phase3 = round(c(ph3$Xbb, ph3$Rbar, ph3$sigma, ph3$s_xbar, ph3$sd_all, ph3$Cpk, ph3$Ppk, ph3$below), 3))
 cat("\n===== Before vs. after =====\n"); print(ba, row.names = FALSE)
+
+# Variance components: one-way ANOVA with helicopter as the factor
+timer_diff <- c(1.89, 1.64, 1.82, 1.79, 1.91, 1.76, 1.83, 1.99, 1.79, 1.81) -
+              c(1.91, 1.71, 1.76, 1.63, 1.86, 1.91, 1.91, 1.86, 1.91, 1.93)
+s_meas <- sd(timer_diff) / sqrt(2)
+vc <- function(m, label) {
+  dd <- data.frame(t = as.vector(t(m)), h = factor(rep(1:nrow(m), each = 3)))
+  a <- anova(lm(t ~ h, data = dd))
+  msb <- a[["Mean Sq"]][1]; msw <- a[["Mean Sq"]][2]; sb2 <- max((msb - msw) / 3, 0)
+  cat(sprintf("%s: F(%d, %d) = %.2f, p = %.2g | s_within = %.3f s | s_between = %.3f s | between share = %.0f%% | timing share of within = %.0f%%\n",
+      label, a$Df[1], a$Df[2], a[["F value"]][1], a[["Pr(>F)"]][1], sqrt(msw), sqrt(sb2),
+      100 * sb2 / (sb2 + msw), 100 * s_meas^2 / msw))
+}
+vc(p1, "Phase 1"); vc(p3, "Phase 3")
 
 # Figure 9: Phase 3 X-bar and R charts
 par(mfrow = c(2, 1), mar = c(4, 4.5, 2, 4))
